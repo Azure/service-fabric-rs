@@ -26,7 +26,7 @@ every gRPC language (Go/Java/C++/Node/Rust).
 Contrast the direct path a Rust caller uses today: construct a
 `FabricClient`, register a notification filter, build a
 [`ServicePartitionResolver`](../../crates/libs/util/src/resolve.rs)
-with a retryer, write a `TargetSelector` to pick a replica and
+with a retryer, pick a replica and
 parse its address, and feed the result into
 [`Channel::balance_channel`](https://docs.rs/tonic/0.14/tonic/transport/struct.Channel.html#method.balance_channel).
 That works, but it's a lot of SF-aware boilerplate — and it only
@@ -168,10 +168,10 @@ process for tests (see
 [Single-process test harness](#single-process-test-harness)).
 
 > **Rejected as the basis — in-process Rust-only source.** An
-> in-process Rust path already exists
-> ([`FabricTargetResolver`](../../crates/libs/util/src/tonic/naming/mod.rs)
-> + [`Channel::balance_channel`](https://docs.rs/tonic/0.14/tonic/transport/struct.Channel.html#method.balance_channel),
-> no xDS) and stays the recommended baseline for a lone Rust caller
+> in-process Rust caller can combine
+> [`ServicePartitionResolver`](../../crates/libs/util/src/resolve.rs)
+> with [`Channel::balance_channel`](https://docs.rs/tonic/0.14/tonic/transport/struct.Channel.html#method.balance_channel)
+> without xDS
 > (see [Why pursue this?](#why-pursue-this)). It is not the basis
 > for *this* proposal because it only helps Rust and gives up the
 > uniform, language-agnostic xDS interface — not because it is
@@ -575,10 +575,8 @@ Each `ResolvedServiceEndpoint` carries **one** `address` string
 for **one** replica (the `endpoints` vec has one entry per
 replica/role — primary plus secondaries),
 [`svc_mgmt_client.rs`](../../crates/libs/core/src/client/svc_mgmt_client.rs).
-The address is **opaque and service-author-defined** — the
-[`TargetSelector`](../../crates/libs/util/src/tonic/naming/selector.rs)
-docstring calls it "a user-defined SF endpoint string — not
-necessarily a URL." Two shapes occur: a single URL (what the mssf
+The address is **opaque and service-author-defined**. Two common
+shapes are a single URL (what the mssf
 samples publish, sometimes with query params, e.g.
 `grpc://10.0.0.4:20001?partition=...`), or a
 `ServiceEndpointCollection` JSON envelope
@@ -589,7 +587,8 @@ The agent must therefore: accept either shape (for JSON, pick a
 named listener, defaulting to `""`); parse the chosen URL into
 `address` + `port_value`, failing the EDS resource on anything
 malformed; and keep the parse **pluggable** (reuse the per-service
-`TargetSelector` closure) rather than hard-coding one convention.
+[`AddressInterpreter`](../../crates/libs/net/src/address.rs) closure)
+rather than hard-coding one convention.
 This is the most common place real integrations break, so Phase 1
 validates it against the `echomain` and `kvstore` samples.
 

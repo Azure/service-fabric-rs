@@ -8,8 +8,7 @@ service Greeter {
   rpc GetReplicas (GetReplicasRequest) returns (GetReplicasResponse);
   // Role-gated write. Only succeeds on the primary replica; on
   // secondaries the server returns `Status::unavailable` with
-  // an `mssf-status` metadata entry that the
-  // `ResolveStatusMiddleware` uses to trigger a channel rebuild.
+  // an `mssf-status` metadata entry describing the role change.
   // The client must set the `mssf-partition-id` request metadata
   // header so the server can look up the right partition.
   rpc Write (WriteRequest) returns (WriteReply);

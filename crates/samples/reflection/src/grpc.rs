@@ -23,10 +23,7 @@ use hello_world::{
     WriteRequest,
 };
 
-/// Trailer/header name the SF Rust SDK uses to carry the
-/// failover signal back to the client. Mirrors the constant in
-/// `mssf_util::tonic` (kept as a `&str` here so this crate
-/// doesn't have to depend on `http` at the proto-include site).
+/// Response metadata describing a transient replica role change.
 pub const MSSF_STATUS_TRAILER: &str = "mssf-status";
 
 /// Request metadata header the client must set so a role-gated
@@ -338,9 +335,7 @@ impl Greeter for MyGreeter {
                 "reconfiguration pending",
                 "reconfiguration-pending",
             )),
-            // Transient on the same primary; the client should
-            // retry against this same channel without rebuilding.
-            // No mssf-status metadata.
+            // Loss of quorum does not imply a role change.
             ServicePartitionAccessStatus::NoWriteQuorum => {
                 Err(Status::unavailable("no write quorum"))
             }
@@ -375,9 +370,7 @@ fn parse_partition_id_header<T>(request: &Request<T>) -> Result<mssf_core::GUID,
     Ok(mssf_core::GUID::from_u128(uuid.as_u128()))
 }
 
-/// Build an error `Status` carrying the `mssf-status` metadata
-/// entry that triggers a channel rebuild in
-/// [`mssf_util::tonic::ResolveStatusMiddleware`].
+/// Preserve the reflection service's diagnostic metadata on role changes.
 fn status_with_mssf(code: tonic::Code, message: &str, mssf_status: &str) -> Status {
     let mut md = tonic::metadata::MetadataMap::new();
     md.insert(
@@ -389,73 +382,6 @@ fn status_with_mssf(code: tonic::Code, message: &str, mssf_status: &str) -> Stat
 
 pub fn greeter_server(registry: ReplicaRegistry) -> GreeterServer<MyGreeter> {
     GreeterServer::new(MyGreeter { registry })
-}
-
-// ===== Client-side helpers (Phase 2) =====================
-//
-// These wrap `mssf_util::tonic` so a caller building a
-// `GreeterClient` against `fabric:/.../ReflectionApp/<svc>`
-// doesn't have to repeat the resolver/selector/channel wiring.
-// The selector picks the StatefulPrimary endpoint and parses
-// its `ReflectionUrl`-encoded address into a TCP `DialTarget`;
-// the channel attaches `ResolveStatusMiddleware` to watch for
-// the `mssf-status` failover signal.
-
-use mssf_core::client::FabricClient;
-use mssf_core::client::svc_mgmt_client::{
-    PartitionKeyType, ResolvedServicePartition, ServiceEndpointRole,
-};
-use mssf_util::tonic::{
-    DialTarget, FabricTargetResolverBuilder, SelectError, TargetChannel, TargetChannelBuilder,
-};
-
-/// Selector that returns the dial target for the
-/// `StatefulPrimary` endpoint of a singleton partition. Used by
-/// [`build_primary_channel`]; exposed as a standalone fn for
-/// callers that want to share the parse-and-select logic with a
-/// custom resolver.
-pub fn primary_selector()
--> impl Fn(&ResolvedServicePartition) -> Result<DialTarget, SelectError> + Send + Sync + 'static {
-    |rsp| {
-        let ep = rsp
-            .endpoints
-            .iter()
-            .find(|e| e.role == ServiceEndpointRole::StatefulPrimary)
-            .ok_or(SelectError::NoMatch)?;
-        let url = ReflectionUrl::parse(&ep.address.to_string())
-            .map_err(|e| SelectError::Fatal(e.into()))?;
-        let host = url
-            .base_url
-            .host_str()
-            .ok_or_else(|| SelectError::Fatal("ReflectionUrl missing host".into()))?
-            .to_string();
-        let port = url
-            .base_url
-            .port()
-            .ok_or_else(|| SelectError::Fatal("ReflectionUrl missing port".into()))?;
-        Ok(DialTarget { host, port })
-    }
-}
-
-/// Build a failover-aware `tonic::Channel` for the reflection
-/// sample's `Greeter` service. Resolves `service_uri` (a
-/// `fabric:/...` URI) via SF naming, dials the current primary,
-/// and rebuilds the inner channel when the server attaches an
-/// `mssf-status` metadata entry (via [`MyGreeter::write`] on a
-/// non-primary).
-///
-/// Pure construction — no IO until the first RPC.
-pub fn build_primary_channel(fc: FabricClient, service_uri: &str) -> TargetChannel {
-    let uri = mssf_core::types::Uri::from(service_uri);
-    let resolver = FabricTargetResolverBuilder::new(fc)
-        .service_uri(uri)
-        .partition_key(PartitionKeyType::None)
-        .target_selector(primary_selector())
-        .build();
-    TargetChannelBuilder::new()
-        .resolver(resolver)
-        .trailer_header(MSSF_STATUS_TRAILER)
-        .build()
 }
 
 /// A parsed reflection service URL containing the gRPC base address,

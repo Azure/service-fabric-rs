@@ -11,22 +11,15 @@ one or more secondaries / auxiliaries. Traffic is normally routed to the
 primary, and the primary can move between nodes at any time (failover,
 rebalancing, upgrade).
 
-Today a Rust caller reaches such a service through
-[`mssf_util::tonic`](../../crates/libs/util/src/tonic) — resolve the service,
-select the primary, interpret its address, and drive a channel that rebuilds on
-failover. That path works, but it is SF-aware client code and it exists **only
-for Rust**. Callers in Go, Java, C++ or Node have no equivalent.
+Direct discovery requires callers to resolve the service, select the primary,
+interpret its address and update connections on failover. The experimental
+Rust-only tonic connector has been removed in favor of xDS
+([issue #300](https://github.com/Azure/service-fabric-rs/issues/300)).
 
-Standard gRPC clients in those languages already know how to discover endpoints
+Standard xDS-capable gRPC clients already know how to discover endpoints
 and follow them, through [xDS][xds]. They need only a control plane that speaks
 xDS and understands SF naming. This crate is that control plane, at prototype
 scale.
-
-It is the in-progress successor to `mssf_util::tonic`, which is already marked
-experimental and slated for replacement by the sf-xds proposal
-([issue #300](https://github.com/Azure/service-fabric-rs/issues/300)). **This
-work does not modify or remove that path**; retirement is future work,
-contingent on the deferred capabilities below.
 
 See also the broader proposal: [`docs/proposal/GrpcXds.md`](../proposal/GrpcXds.md).
 
@@ -59,10 +52,9 @@ See also the broader proposal: [`docs/proposal/GrpcXds.md`](../proposal/GrpcXds.
 `crates/libs/net`, package `mssf-net`. `publish = false` — it depends on a
 pre-release xDS crate.
 
-Note it depends on `mssf-util` **without** that crate's `tonic` feature. The
-`resolve` / `retry` helpers sit behind the default `tokio` feature, while the
-incumbent `mssf_util::tonic` module is a separate non-default feature. The pin
-therefore structurally guarantees the successor does not link the incumbent.
+The SF source uses `mssf-util`'s `resolve` and `retry` helpers. The scripted
+gRPC backend and its proto build live in [`mssf-tests`](../../tests/mssf-tests),
+so building `mssf-net` alone does not require `protoc`.
 
 ### File layout
 
@@ -88,6 +80,20 @@ therefore structurally guarantees the successor does not link the incumbent.
 
 Only *configuration* flows through this crate. Client RPCs go **directly** to
 the replica; there is no data-path hop.
+
+### Server contract during failover
+
+An RPC can reach a former primary before the client applies the next EDS
+update. The replica must check write access on every write. The
+[reflection handler](../../crates/samples/reflection/src/grpc.rs) calls
+`get_write_status()` and accepts a write only for `Granted`. It returns
+`Unavailable` for `NotPrimary`, `ReconfigurationPending` or `NoWriteQuorum`,
+and `Internal` for an invalid status.
+
+The sample's `mssf-partition-id` request header identifies the partition
+inside a shared server process. Neither that header nor the `mssf-status`
+response metadata drives xDS routing. SF notifications drive endpoint changes;
+callers must decide which failed operations are safe to retry.
 
 ### Why an `EndpointSource` trait, not a `FabricClient` parameter
 
@@ -323,15 +329,14 @@ wins the race with probability 1, so no black-box test distinguishes the two.
 | Test | Location | Needs a cluster? |
 |---|---|---|
 | unit tests | `crates/libs/net/src/*.rs` | no |
-| `scripted_ads.rs` | `crates/libs/net/tests/` | **no** |
+| [`scripted_ads.rs`](../../tests/mssf-tests/tests/scripted_ads.rs) | `tests/mssf-tests/tests/` | **no** |
 | `xds_failover.rs` | `crates/samples/reflection/tests/` | yes |
 
-Separation is by crate location, matching existing repository convention — no
-`#[ignore]` or feature flag needed.
+Run the cluster-free suites with `cargo test -p mssf-net -p mssf-tests`.
 
 In CI, the cluster-backed jobs (`build` on Windows, `build-devcontainer`) run
-`cargo test --all` after provisioning a onebox, which already covers this
-crate. The one added step is in `build-azl3`, which has no Service Fabric
+`cargo test --all` after provisioning a onebox, which covers both crates.
+The cluster-free suites also run in `build-azl3`, which has no Service Fabric
 installed and otherwise runs no tests at all: it is both the only test execution
 in that job and the strongest available proof that the mapping needs no SF
 runtime. Deliberately *not* duplicated into the Windows job — that runner has SF
@@ -362,6 +367,11 @@ response to its own partition id and asserts exactly one entry. An unfiltered
 "find any primary" could match a different service's primary and pass even if
 xDS had routed to a secondary.
 
+After proving relocation with metadata-free `GetReplicas` calls, the test
+checks a write acknowledgement, restarts the primary again and sends five
+concurrent writes through clones of the same channel. Every acknowledgement
+must match the new primary's partition and replica ID.
+
 ## Manual verification procedure
 
 1. Start the cluster (elevated): `.\onebox\windows\StartOnebox.ps1 -Auto`
@@ -384,11 +394,6 @@ The test creates and deletes its own service, so re-runs are idempotent.
   signal. That makes it the hardest failure to diagnose in the field: the client
   silently has no route while the server looks healthy. A real deployment wants
   a counter and, on repeated NACKs for the same resource, a surfaced error.
-- **`protoc` is required to build this crate**, not just to test it: `build.rs`
-  compiles the test-only `proto/testsvc.proto` on every build. Acceptable here
-  because CI already installs `protoc` for the other crates, but a consumer
-  building only the library pays for a test fixture. Moving the stand-in service
-  behind a cargo feature (or into a separate test crate) would remove it.
 - Singleton partition only; no partition-key routing.
 - Primary only; secondaries are never exposed.
 - The xDS client crate is pre-release (`0.1.0-alpha.2`); its error *text* is not

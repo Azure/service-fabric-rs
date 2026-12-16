@@ -67,9 +67,7 @@ impl TestClient {
         Self::with_uri(fc, Uri::from(SVC_URI))
     }
 
-    /// Construct against a non-default service URI. Used by
-    /// tests that create their own service (e.g.
-    /// `tonic_failover.rs`'s `fabric:/ReflectionApp/TonicFailoverTest`).
+    /// Construct against a non-default service URI for tests that create their own service.
     pub fn with_uri(fc: FabricClient, service_uri: Uri) -> Self {
         Self {
             fc,
@@ -532,18 +530,7 @@ impl TestCreateUpdateClient {
     }
 }
 
-// ===== Extracted failover scaffolding ============================
-//
-// These helpers were previously private to
-// `tests/tonic_failover.rs`. They are public here so that other
-// integration tests -- notably the xDS failover test, which
-// exercises the successor path in `mssf-net` -- drive the *same*
-// scenario definition rather than a reimplementation of it.
-//
-// The retry helpers are generic over the channel type: the
-// incumbent path uses `mssf_util::tonic::TargetChannel` while the
-// xDS path uses `tonic_xds::XdsChannelGrpc`, and both must be able
-// to share one definition.
+// ===== Failover scaffolding ============================
 
 use crate::grpc::MSSF_PARTITION_ID_HEADER;
 use crate::grpc::hello_world::{
@@ -602,8 +589,8 @@ pub async fn wait_for_ready_with(fc: &FabricClient, uri: &Uri, min_endpoints: us
 /// Build a `Write` request with the required `mssf-partition-id`
 /// metadata header.
 ///
-/// Note this header is SF-specific: the xDS proof deliberately
-/// uses metadata-free RPCs instead.
+/// The reflection server uses this header to identify the partition
+/// whose write access it must check.
 pub fn write_request(partition_id: GUID, payload: &str) -> Request<WriteRequest> {
     let mut req = Request::new(WriteRequest {
         payload: payload.to_string(),
@@ -621,9 +608,8 @@ pub fn write_request(partition_id: GUID, payload: &str) -> Request<WriteRequest>
 
 /// Try `write` repeatedly until success or `timeout` elapses.
 ///
-/// Only retries `Unavailable` and `Unknown` (transport-level)
-/// errors -- the surfaces a failover-aware channel is designed to
-/// recover from. Any other status is a non-retryable bug.
+/// Retry stalled discovery and `Unavailable` or `Unknown` transport
+/// errors. Any other status is a non-retryable bug.
 pub async fn write_until_ok<T>(
     client: &mut GreeterClient<T>,
     partition_id: GUID,
@@ -639,20 +625,24 @@ where
     let deadline = tokio::time::Instant::now() + timeout;
     let mut attempt = 0usize;
     loop {
-        let last_err = match client.write(write_request(partition_id, payload)).await {
-            Ok(resp) => {
+        // Discovery may block indefinitely while there is no primary.
+        let call = client.write(write_request(partition_id, payload));
+        let call_timeout = (deadline - tokio::time::Instant::now()).min(Duration::from_secs(5));
+        let last_err = match tokio::time::timeout(call_timeout, call).await {
+            Ok(Ok(resp)) => {
                 let acked_by = resp.into_inner().acked_by;
                 tracing::info!(attempt, %acked_by, "write succeeded");
                 return acked_by;
             }
-            Err(status)
+            Ok(Err(status))
                 if status.code() == tonic::Code::Unavailable
                     || status.code() == tonic::Code::Unknown =>
             {
                 tracing::info!(attempt, ?status, "write returned retryable error");
                 format!("{status:?}")
             }
-            Err(status) => panic!("write returned non-retryable error: {status:?}"),
+            Ok(Err(status)) => panic!("write returned non-retryable error: {status:?}"),
+            Err(_) => format!("write exceeded {call_timeout:?}"),
         };
         attempt += 1;
         if tokio::time::Instant::now() >= deadline {

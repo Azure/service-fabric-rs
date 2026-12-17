@@ -55,14 +55,8 @@ tonic-xds = "0.1.0-alpha.2"
 envoy-types = "0.7"
 prost = "0.14"
 trait-variant = "0.1"
-arc-swap = "1"
 futures = { version = "0.3", default-features = false, features = ["std"] }
-http = "1"
 http-body = "1"
-http-body-util = "0.1"
-hyper = "1"
-hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
-tower = { version = "0.5", default-features = false, features = ["util"] }
 bytes = "1"
 url = "2"
 uuid = { version = "1", default-features = false }

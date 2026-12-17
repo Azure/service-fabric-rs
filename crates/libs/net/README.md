@@ -7,10 +7,8 @@ Exposes SF stateful services through a standard [xDS][xds] control plane, so a
 reaching it across failover — with **no Service Fabric code in the client**.
 
 > **Experimental — no stable API guarantee.** Items may change or be removed in
-> any release. This is the in-progress successor to the `mssf_util::tonic`
-> "proxyless" client path tracked by
-> [issue #300](https://github.com/Azure/service-fabric-rs/issues/300); that path
-> remains in place and unmodified.
+> any release. This replaces the retired experimental Rust-only tonic
+> connector. See [issue #300](https://github.com/Azure/service-fabric-rs/issues/300).
 
 ## The point: what a client writes
 
@@ -31,8 +29,7 @@ let reply = client.say_hello(HelloRequest { name: "world".into() }).await?;
 Three things to notice:
 
 - **No `FabricClient`, no `ServicePartitionResolver`, no endpoint parsing, no
-  replica selection, no reconnect loop.** Compare the SF-aware equivalent in
-  [`mssf_util::tonic`](../util/src/tonic).
+  replica selection, no reconnect loop.**
 - **The name a client writes is the service it wants.** `:` and `/` are fine in
   xDS resource names, so the SF URI doubles as the xDS name and there is no
   alias table to keep in sync. A short alias (`xds:///myservice`) is still
@@ -180,7 +177,10 @@ let server = AdsService::new(mapping, source).serve_on_ephemeral_loopback().awai
 handle.set(EndpointSnapshot::Primary(HostPort::new("127.0.0.1", 50052)));
 ```
 
-See `tests/scripted_ads.rs` for the full end-to-end version.
+See [scripted_ads.rs](../../../tests/mssf-tests/tests/scripted_ads.rs) for
+the full end-to-end version. Run `cargo test -p mssf-net -p mssf-tests` with
+`protoc` installed for the test backend. Building the library alone does not
+require `protoc`.
 
 ## Status and limitations
 

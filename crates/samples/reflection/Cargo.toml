@@ -32,15 +32,14 @@ prost.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 mssf-core = { workspace = true, default-features = true }
-mssf-util = { workspace = true, default-features = true, features = ["tonic"] }
-http.workspace = true
+mssf-util.workspace = true
 http-body.workspace = true
 
 [build-dependencies]
 tonic-prost-build.workspace = true
 
 [dev-dependencies]
+futures.workspace = true
 test-log.workspace = true
-# The xDS successor path under test in `tests/xds_failover.rs`.
 mssf-net = { workspace = true }
 tonic-xds = { workspace = true }

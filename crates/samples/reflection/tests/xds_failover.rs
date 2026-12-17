@@ -3,18 +3,15 @@
 // Licensed under the MIT License (MIT). See License.txt in the repo root for license information.
 // ------------------------------------------------------------
 
-//! Live-cluster proof for the xDS successor path.
-//!
-//! Companion to [`tonic_failover.rs`](tonic_failover.rs): that test drives the
-//! incumbent `mssf_util::tonic` channel, this one drives a **stock
-//! `tonic-xds` client** through `mssf-net`'s ADS server against the same
-//! scenario, reusing the same scaffolding.
+//! Live-cluster failover through `mssf-net`'s ADS server with a stock
+//! `tonic-xds` client.
 //!
 //! What it proves that the cluster-free test cannot:
 //! - a real `ReflectionUrl` endpoint address is interpreted correctly (SC-008);
 //! - the source registers its own SF notification filter and reacts to a
 //!   genuine primary relocation (SC-009);
 //! - reachability survives a real `restart_replica` failover (SC-003).
+//! - concurrent writes are acknowledged by the new primary after a second restart.
 //!
 //! Requires the `ReflectionApp` application package deployed on the local
 //! onebox. The test service itself is created and deleted by the test.
@@ -37,7 +34,7 @@ use samples_reflection::grpc::ReflectionUrl;
 use samples_reflection::grpc::hello_world::{ReplicaRole, greeter_client::GreeterClient};
 use samples_reflection::test_admin::{
     TestClient, TestCreateUpdateClient, TestPartitionReplicaLayout, fabric_client_drop_hack,
-    get_replicas_until_ok, wait_for_ready,
+    get_replicas_until_ok, wait_for_ready, write_until_ok,
 };
 use tonic_xds::{BootstrapConfig, XdsChannelBuilder, XdsChannelConfig, XdsUri};
 
@@ -167,8 +164,6 @@ async fn xds_client_recovers_after_primary_restart() {
 
     let partition_id = wait_for_ready(&fc, &uri).await;
 
-    // The successor path: SF naming -> xDS, with its own FabricClient and its
-    // own notification filter.
     let mapping = XdsMapping::new(XDS_NAME, SERVICE_URI, reflection_interpreter()).unwrap();
     let source = FabricEndpointSource::new(
         &mapping,
@@ -180,7 +175,7 @@ async fn xds_client_recovers_after_primary_restart() {
 
     let ads = start_ads(mapping, source.clone()).await;
 
-    // A completely stock xDS client. No SF types, no SF metadata.
+    // Discovery and GetReplicas require no SF-specific request metadata.
     let bootstrap =
         BootstrapConfig::from_json(&bootstrap_json(ads.addr(), "mssf-net-live-test")).unwrap();
     let target = XdsUri::parse(&format!("xds:///{XDS_NAME}")).unwrap();
@@ -213,6 +208,28 @@ async fn xds_client_recovers_after_primary_restart() {
         replica_after,
         "recovered on the new primary"
     );
+
+    // Write uses a partition ID for server-side dispatch, not for xDS routing.
+    let timeout = Duration::from_secs(30);
+    let ack = write_until_ok(&mut client, partition_id, "before-restart", timeout).await;
+    assert_eq!(ack, format!("{partition_id:?}/{replica_after}"));
+
+    tc.restart_primary_wait_for_replica_id_change(partition_id)
+        .await;
+    // Send writes before polling GetReplicas so the writes exercise recovery.
+    let writes = (0..5).map(|i| {
+        let mut writer = client.clone();
+        async move {
+            let payload = format!("concurrent-{i}");
+            write_until_ok(&mut writer, partition_id, &payload, timeout).await
+        }
+    });
+    let acks = futures::future::join_all(writes).await;
+    let new_primary = serving_primary_until(&mut client, partition_id, timeout).await;
+    assert_ne!(replica_after, new_primary);
+    for ack in acks {
+        assert_eq!(ack, format!("{partition_id:?}/{new_primary}"));
+    }
 
     // Teardown, in dependency order: drop the client so its connections close,
     // stop and AWAIT the ADS server, then release the endpoint source. Both

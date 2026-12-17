@@ -14,10 +14,6 @@ use std::sync::Arc;
 use tokio::sync::watch;
 
 /// A connectable TCP target.
-///
-/// Deliberately *not* `mssf_util::tonic::DialTarget`: that type lives in the
-/// experimental module this crate is intended to supersede, and depending on
-/// it would couple the successor to the incumbent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostPort {
     /// Host name or IP literal.

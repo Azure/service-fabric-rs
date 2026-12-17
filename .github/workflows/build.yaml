@@ -159,7 +159,7 @@ jobs:
       # the strongest proof that mssf-net's SF -> xDS mapping needs no SF
       # runtime. The Windows job already covers execution via `cargo test --all`.
       - name: Run mssf-net tests (no Service Fabric)
-        run: cargo +${{ matrix.rust-version }} test -p mssf-net
+        run: cargo +${{ matrix.rust-version }} test -p mssf-net -p mssf-tests
 
       - name: run build
         env:
@@ -257,7 +257,7 @@ jobs:
             fail_lifecycle
             failover
             partition_admin
-            tonic_failover
+            xds_failover
           )
           for name in "${patterns[@]}"; do
             files=$(find target/debug/deps -maxdepth 1 -type f -executable -name "${name}-*" ! -name "*.d" ! -name "*.rlib" ! -name "*.rmeta" || true)

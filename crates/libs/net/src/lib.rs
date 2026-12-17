@@ -27,10 +27,8 @@
 //! # Experimental
 //!
 //! This crate is experimental and there is **no stable API guarantee**: items
-//! may change or be removed in any release without a major version bump. It is
-//! the in-progress successor to the `mssf_util::tonic` "proxyless" client path
-//! tracked by <https://github.com/Azure/service-fabric-rs/issues/300>; that
-//! path remains in place and unmodified.
+//! may change or be removed in any release without a major version bump.
+//! See <https://github.com/Azure/service-fabric-rs/issues/300>.
 //!
 //! [ads]: https://www.envoyproxy.io/docs/envoy/latest/api-docs/xds_protocol
 //! [`tonic-xds`]: https://crates.io/crates/tonic-xds

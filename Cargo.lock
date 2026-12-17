@@ -941,16 +941,12 @@ dependencies = [
  "mssf-core",
  "mssf-util",
  "prost",
- "test-log",
  "tokio",
  "tokio-stream",
  "tokio-util",
  "tonic",
- "tonic-prost",
- "tonic-prost-build",
  "tonic-xds",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -964,41 +960,29 @@ dependencies = [
 name = "mssf-tests"
 version = "0.0.0"
 dependencies = [
- "arc-swap",
- "bytes",
- "futures",
- "http",
- "http-body",
- "http-body-util",
- "hyper",
- "hyper-util",
- "mssf-util",
+ "envoy-types",
+ "mssf-net",
  "prost",
+ "test-log",
  "tokio",
+ "tokio-stream",
  "tokio-util",
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
- "tower",
+ "tonic-xds",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
 name = "mssf-util"
 version = "0.10.0"
 dependencies = [
- "arc-swap",
- "bytes",
- "futures",
- "http",
- "http-body",
- "hyper",
- "hyper-util",
  "mssf-com",
  "mssf-core",
  "tokio",
  "tokio-util",
- "tonic",
- "tower",
  "tracing",
  "tracing-subscriber",
  "trait-variant",
@@ -1374,7 +1358,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "clap",
- "http",
+ "futures",
  "http-body",
  "mssf-core",
  "mssf-net",

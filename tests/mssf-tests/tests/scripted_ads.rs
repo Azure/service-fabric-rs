@@ -3,7 +3,7 @@
 // Licensed under the MIT License (MIT). See License.txt in the repo root for license information.
 // ------------------------------------------------------------
 
-//! Cluster-free end-to-end proof.
+//! Cluster-free end-to-end tests for Service Fabric naming over xDS.
 //!
 //! Drives a **stock, unmodified** `tonic-xds` client against `mssf-net`'s ADS
 //! server and asserts that it routes to the endpoint the source publishes, and

@@ -9,18 +9,15 @@ publish = false
 tonic-prost-build.workspace = true
 
 [dev-dependencies]
-mssf-util = { workspace = true, default-features = true, features = ["tonic"] }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "time", "sync"] }
+envoy-types.workspace = true
+mssf-net.workspace = true
+prost.workspace = true
+test-log.workspace = true
+tokio.workspace = true
+tokio-stream = { workspace = true, features = ["net"] }
 tokio-util = { workspace = true }
-hyper = { workspace = true, features = ["server", "http2"] }
-hyper-util = { workspace = true, features = ["server", "tokio"] }
-http.workspace = true
-http-body.workspace = true
-http-body-util.workspace = true
 tonic.workspace = true
 tonic-prost.workspace = true
-prost.workspace = true
-tower.workspace = true
-arc-swap.workspace = true
-futures.workspace = true
-bytes.workspace = true
+tonic-xds.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

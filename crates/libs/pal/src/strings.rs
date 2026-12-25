@@ -116,7 +116,7 @@ impl WString {
         match self.0.as_ref() {
             Some(v) => {
                 // remove the last null terminator
-                v.as_slice().split_last().unwrap().1
+                v.split_last().unwrap().1
             }
             None => &[],
         }
